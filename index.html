@@ -10111,21 +10111,27 @@
         if(!quiet) setStatus('Could not reach the cloud. Your data is still saved on this device.', ' Sync issue');
       }
     }
-    async function signIn(){
-      try{
-        label.textContent = ' Signing in…';
-        await load();
-        const provider = new fb.authM.GoogleAuthProvider();
-        try{ await fb.authM.signInWithPopup(fb.auth, provider); }
-        catch(err){
-          if(err && (err.code === 'auth/popup-blocked' || err.code === 'auth/operation-not-supported-in-this-environment')){
-            await fb.authM.signInWithRedirect(fb.auth, provider);
-          } else if(err && err.code !== 'auth/popup-closed-by-user' && err.code !== 'auth/cancelled-popup-request'){
-            showToast('Sign-in did not work. Try again in a moment.');
-          }
+    // IMPORTANT (Safari/iOS): the Google sign-in popup must be opened synchronously inside the
+    // click, with no network wait before it — otherwise the browser treats it as an unwanted
+    // popup and blocks it. So the Firebase SDK is preloaded at page start (below) and signIn()
+    // only opens the popup when the SDK is already ready.
+    function signIn(){
+      if(!fb){
+        showToast('Getting ready… tap Sign in again in a second.');
+        load().catch(()=>{ showToast('Could not load sign-in. Check your connection.'); });
+        return;
+      }
+      label.textContent = ' Signing in…';
+      const provider = new fb.authM.GoogleAuthProvider();
+      fb.authM.signInWithPopup(fb.auth, provider).catch((err)=>{
+        const code = err && err.code;
+        if(code === 'auth/popup-blocked'){
+          showToast('Your browser blocked the sign-in window. Allow pop-ups for this site, then tap Sign in again.');
+        } else if(code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request'){
+          showToast('Sign-in did not work. Try again in a moment.');
         }
-      } catch(err){ showToast('Could not load sign-in. Check your connection.'); }
-      if(!user) label.textContent = ' Sign in to sync';
+        if(!user) label.textContent = ' Sign in to sync';
+      });
     }
     btn.addEventListener('click', async (e)=>{
       e.stopPropagation();
@@ -10148,11 +10154,9 @@
         lastCheck = Date.now(); reconcile(true);
       }
     });
-    // Restore a previous sign-in automatically on page load (only loads the SDK if the user has
-    // signed in before on this device, so first-time visitors don't download anything extra).
-    if(ls.get('compass_cloud_signed_in') === '1'){
-      load().catch(()=>{});
-    }
+    // Preload the SDK as soon as the page is idle so the sign-in click can open its popup instantly
+    // (and so a previous sign-in is restored automatically).
+    (window.requestIdleCallback || ((f)=>setTimeout(f,300)))(()=>{ load().catch(()=>{}); });
     function onUser(u){
       user = u;
       if(u){
