@@ -1,2 +1,2 @@
 # compass
-college finding app
+college finding app :)
